@@ -1,0 +1,22 @@
+# Ευαίσθητα / τοπικά — ΠΟΤΕ στο git
+*.state
+*.pem
+*.key
+*_qr.png
+*.png
+*.jpg
+*.jpeg
+*.log
+*.wav
+*.h264
+connections.txt
+check.cfg
+sipcfg*.cfg
+!examples/sipcfg.example.cfg
+# Python
+venv/
+__pycache__/
+*.pyc
+.DS_Store
+# compiled Mac helper
+h264jpg

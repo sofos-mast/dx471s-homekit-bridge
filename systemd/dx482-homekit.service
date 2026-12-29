@@ -1,0 +1,21 @@
+[Unit]
+Description=DX471S HomeKit bridge (Door/Street intercom)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=YOUR_USER
+WorkingDirectory=/home/YOUR_USER/dx471s-homekit-bridge
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONIOENCODING=utf-8
+ExecStart=/home/YOUR_USER/dx471s-homekit-bridge/venv/bin/python \
+  /home/YOUR_USER/dx471s-homekit-bridge/dx482_homekit.py \
+  --local-ip THIS_HOST_IP --device-ip INTERCOM_IP \
+  --device-account DEVICE_ACCOUNT --phone-account PHONE_ACCOUNT \
+  --pin 123-45-678 --service
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

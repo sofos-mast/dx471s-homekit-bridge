@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>com.example.dx482-homekit</string>
+<key>ProgramArguments</key><array>
+<string>/usr/bin/python3</string><string>/Users/YOUR_USER/dx471s-homekit-bridge/dx482_homekit.py</string>
+<string>--local-ip</string><string>THIS_HOST_IP</string>
+<string>--device-ip</string><string>INTERCOM_IP</string>
+<string>--device-account</string><string>DEVICE_ACCOUNT</string>
+<string>--phone-account</string><string>PHONE_ACCOUNT</string>
+<string>--pin</string><string>123-45-678</string>
+<string>--service</string>
+</array>
+<key>EnvironmentVariables</key><dict><key>PYTHONUNBUFFERED</key><string>1</string><key>PYTHONIOENCODING</key><string>utf-8</string></dict>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><true/>
+<key>StandardOutPath</key><string>/Users/YOUR_USER/dx471s-homekit-bridge/bridge.log</string>
+<key>StandardErrorPath</key><string>/Users/YOUR_USER/dx471s-homekit-bridge/bridge.log</string>
+</dict></plist>
