@@ -44,12 +44,17 @@ covers the TCP control protocol the bridge speaks.
 The product is **two chips**, which matters for what the bridge can and cannot
 reach:
 
-1. **Main SoC — Nuvoton W55FA92** runs Linux and the `DX471` application:
-   video (H.264 via `/dev/w55fa92_264enc` / `_264dec`), audio (ALSA
-   `W55FA92_SPU`), SIP/network, the on-screen UI, telnet/FTP. **This is what the
-   bridge talks to over the network.**
+1. **Main SoC — Nuvoton N32926 (W55FA92 family, ARM926 / ARMv5TE)** runs Linux
+   and the `DX471` application: video (H.264 via `/dev/w55fa92_264enc` /
+   `_264dec`), audio (ALSA `W55FA92_SPU`), SIP/network, the on-screen UI,
+   telnet/FTP. **This is what the bridge talks to over the network.** Evidence:
+   build tree `/home/lzh/workspace/n32926-share/...`, FFmpeg `--enable-armv5te`,
+   "N32926UxDN FAVC Codec IPCore".
    - Toolchain: GCC 4.2.1, statically linked, **built with debug symbols** —
      which is why the protocol could be mapped precisely.
+   - **SoC note:** the top-level README says *Anyka AK3918*; for this DX471
+     firmware that is wrong — it is Nuvoton **N32926**. (The AK3918 / "anyka"
+     id likely belongs to a different variant such as the DX482.)
 
 2. **Co-processor — STM32** runs its own firmware `DT-IPG.bin` and handles the
    physical I/O: relays (locks), the call/ring button, power, likely the RS-485
@@ -57,10 +62,34 @@ reach:
    code in `vdp_uart.c`: `start_serial_task`, `api_uart_send_pack`,
    `api_uart_recv_callback`, `UartRecvGetSnRsp`).
 
-Unlock path end to end:
+### Door relay vs. STM32 — how unlock actually works
+
+Confirmed by disassembly (not the earlier assumption): the **local door relay is
+driven directly by the main CPU**, not by the STM32.
+
+- `Relay_Open_Timer()` → `ioctl(hal_fd, 0x40044714, &state)` (see
+  `obj_Relay_State.c`), with an auto-off timer (`API_Relay_Timer` / `relayTiming`;
+  `Relay_Close()` switches it back with another `ioctl`).
+- So unlock end to end is:
+
+  ```
+  iPhone → bridge → (TCP control 0x1010, ctrl_cmd=1, relay u16) → main CPU → ioctl → relay
+  ```
+
+  No UART/STM32 command is involved in opening the door.
+
+The **STM32 co-processor** (UART `/dev/ttyS0`, RS485) handles other things: clock
+sync (`UART_TYPE_LOCAL_TIME_UPDATE`), buttons, serial-number read
+(`UartRecvGetSnRsp`), and the RS485 bus to indoor monitors. Remote unlock of
+*other* DT devices goes over UDP (`Send_UnlockCmd_VtkUnicast` →
+`api_udp_c5_ipc_send_data`), again not UART.
+
+**STM32 UART frame format** (`api_uart_send_pack` → `vdp_uart_send_data` → ttyS0):
 
 ```
-iPhone → bridge → (network) → W55FA92 → (UART /dev/ttyS0) → STM32 → relay
+0x02 | (len+1) | type | payload[len] | checksum | 0x03        (total len+5 bytes)
+checksum = (Σ payload[0..len-1] + type) & 0xFF                 (UartCheckSum)
+STX = 0x02, ETX = 0x03.  e.g. type = UART_TYPE_LOCAL_TIME_UPDATE
 ```
 
 ## Config files of interest

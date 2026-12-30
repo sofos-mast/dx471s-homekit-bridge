@@ -9,6 +9,22 @@ is enabled, implemented end to end, or reachable without credentials.
 > The bridge does not use ONVIF today. This is a map for possible future work,
 > not a working integration.
 
+## Live-unit finding (read-only probe on a real DX471S, panel `192.168.1.138`)
+
+On an actual panel on the LAN, a read-only scan found:
+
+- Open: **telnet (23)** and **FTP (21)** only.
+- **Closed: 80 (ONVIF/HTTP), 554 (RTSP), 5060/5069 (SIP), 8080**.
+- `GetSystemDateAndTime` → connection refused (nothing listening on 80).
+- RTSP `OPTIONS` on 554 → no response.
+
+So although the firmware is linked with gSOAP/ONVIF, RTSP and SIP, **none of those
+servers are running on this unit** — only telnet/FTP are up. Any ONVIF/RTSP path
+would first have to be *enabled on the device*, and (see below) the ONVIF code
+here is mostly the **client** side, so there may be no server to enable at all.
+The bridge's existing proprietary path (SIP register + media proxy + `ctrl_unlock`)
+remains the working route.
+
 ## Two ONVIF roles in one binary
 
 gSOAP generates both client stubs (`soap_call___*`) and server-side serializers
