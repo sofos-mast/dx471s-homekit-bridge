@@ -26,19 +26,20 @@ def say(msg):
 CALL_DEADLINE = 25   # μετά από τόσα δευτερόλεπτα δεν ανοίγουμε πια: το πάτημα θεωρείται παλιό
 MAX_CALLS = 3        # όχι περισσότερες κλήσεις ανά πάτημα, για να μη ζορίζεται το θυροτηλέφωνο
 SETTLE = 5           # η κλήση μένει ανοιχτή τόσο μετά την εικόνα: το απότομο κλείσιμο κολλάει το θυροτηλέφωνο
-REDIAL_PAUSE = 1.5
+KEEP_WARM = 20       # μετά από ξεκλείδωμα κρατάμε την κλήση ζεστή τόσο, ώστε το αμέσως επόμενο (άλλη πόρτα) να είναι ομαλή εναλλαγή αντί για κρύα κλήση (που τρώει 603 cooldown)
+REDIAL_PAUSE = 1.0   # παύση ανάμεσα σε κλείσιμο και ξανακάλεσμα· πιο κάτω ρισκάρει 603 στο ξανακάλεσμα
 REFUSED_PAUSE = 20  # μετά από απόρριψη (603) δεν το βομβαρδίζουμε με κλήσεις
 RETRY_PAUSE = 4      # αναμονή πριν από νέα κλήση όταν το θυροτηλέφωνο είναι απασχολημένο
 
 class Station:
     """Μία είσοδος του θυροτηλεφώνου."""
-    def __init__(self, name, code, lock_name, lock_file, bell_name, bell_file, port):
-        self.name, self.code, self.port = name, code, port
+    def __init__(self, name, code, lock_name, lock_file, bell_name, bell_file, port, relay=1):
+        self.name, self.code, self.port, self.relay = name, code, port, relay
         self.lock_name, self.lock_file, self.bell_name, self.bell_file = lock_name, lock_file, bell_name, bell_file
 
 STATIONS = [
-    Station("DS2 είσοδος", "0x35", "Door", "dx482_homekit", "Doorbell", "dx482_doorbell", 0),
-    Station("DS1 δρόμος", "0x34", "Street Door", "dx482_street_door", "Street Doorbell", "dx482_street_doorbell", 2),
+    Station("DS2 είσοδος", "0x35", "Door", "dx482_homekit", "Doorbell", "dx482_doorbell", 0, relay=1),
+    Station("DS1 δρόμος", "0x34", "Street Door", "dx482_street_door", "Street Doorbell", "dx482_street_doorbell", 2, relay=1),
 ]
 
 ANSWER_FLAG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "answer_next_ring")
@@ -51,6 +52,7 @@ class Opener:
         self.session = None
         self.cancel_test = False
         self.users = 0
+        self._warm_until = 0.0   # ως πότε κρατάμε τη γραμμή ζεστή μετά από ξεκλείδωμα
         self.talk_call = None
         self.line_lock = asyncio.Lock()
         self.on_ring = None
@@ -145,10 +147,12 @@ class Opener:
             await asyncio.sleep(1)
         say("ΕΠΙΤΥΧΙΑ: το θυροτηλέφωνο είναι εγγεγραμμένο στο MacBook.")
 
-    async def acquire(self, station, action=None, wanted=None):
+    async def acquire(self, station, action=None, wanted=None, fast=False):
         """Ζητά γραμμή με εικόνα από συγκεκριμένη είσοδο. Κάθε επιτυχία κλείνει με release().
 
         Η action τρέχει πριν μπορέσει κάποιος άλλος να γυρίσει τη γραμμή σε άλλη είσοδο.
+        Με fast=True δεν περιμένει να έρθει εικόνα: μόλις επιβεβαιωθεί η γραμμή στη σωστή
+        είσοδο τρέχει την action (για γρήγορο/αξιόπιστο ξεκλείδωμα, χωρίς αναμονή καρέ).
         """
         self.users += 1
         ok = False
@@ -156,7 +160,7 @@ class Opener:
             async with self.line_lock:
                 # wanted: όποιος περίμενε στην ουρά μπορεί στο μεταξύ να μη θέλει πια εικόνα
                 if wanted is None or wanted():
-                    ok = await self._get_picture(station, time.monotonic() + CALL_DEADLINE, bool(action))
+                    ok = await self._get_picture(station, time.monotonic() + CALL_DEADLINE, bool(action), fast)
                 if ok and action:
                     await action()
         except BaseException:
@@ -176,8 +180,14 @@ class Opener:
             asyncio.ensure_future(self._hangup_later())
 
     async def _hangup_later(self):
-        """Η κλήση κλείνει ομαλά, και μόνο αν δεν τη χρειάζεται πια κανείς."""
+        """Η κλήση κλείνει ομαλά, και μόνο αν δεν τη χρειάζεται πια κανείς.
+
+        Μετά από ξεκλείδωμα την κρατάμε ζεστή μέχρι _warm_until, ώστε το αμέσως
+        επόμενο ξεκλείδωμα άλλης πόρτας να είναι ομαλή εναλλαγή (χωρίς 603 cooldown).
+        """
         await asyncio.sleep(SETTLE)
+        while self.users == 0 and time.monotonic() < self._warm_until:
+            await asyncio.sleep(0.5)
         if self.users == 0:
             async with self.line_lock:
                 if self.users == 0:
@@ -225,7 +235,7 @@ class Opener:
             await asyncio.sleep(0.1)
         return False
 
-    async def _get_picture(self, station, deadline, urgent=False):
+    async def _get_picture(self, station, deadline, urgent=False, fast=False):
         """Καλεί μέχρι να έρθει εικόνα από τη σωστή είσοδο. Δεν χρειάζεται να έχει προηγηθεί εγγραφή."""
         s = self.session
         s.mon_code = station.code
@@ -260,6 +270,11 @@ class Opener:
                 await asyncio.wait_for(s.start_video(), max(1, deadline - time.monotonic()))
                 if s.live_code != station.code:
                     raise ConnectionError("το θυροτηλέφωνο έδωσε άλλη κάμερα")
+                if fast:
+                    # Γρήγορο ξεκλείδωμα: η γραμμή επιβεβαιώθηκε στη σωστή μπουτονιέρα — στέλνουμε
+                    # αμέσως την εντολή, χωρίς να περιμένουμε καρέ εικόνας. (Το περιστασιακό
+                    # κόλλημα είναι το 603 cooldown του θυροτηλεφώνου, άσχετο με τον χρόνο αυτό.)
+                    return True
                 until = min(deadline, time.monotonic() + 6)
                 while time.monotonic() < until:
                     if s.rtp_video_packets > before and s.live_code == station.code:
@@ -280,7 +295,7 @@ class Opener:
     async def open_door(self, station, unlock=True, on_open=None):
         """Με unlock=False κάνει μόνο έλεγχο κάμερας, χωρίς εντολή ανοίγματος."""
         s = self.session
-        relay = self.args.relay
+        relay = station.relay   # κάθε πόρτα το δικό της: Δρόμος(DS1)=1, Είσοδος(DS2)=2
         if self.busy.locked():
             if not unlock:
                 say("Υπάρχει ήδη κλήση σε εξέλιξη, ο έλεγχος παραλείπεται.")
@@ -303,9 +318,12 @@ class Opener:
                     on_open()
 
             try:
-                if not await self.acquire(station, send_unlock if unlock else None):
+                if not await self.acquire(station, send_unlock if unlock else None, fast=unlock):
                     say("ΑΠΟΤΥΧΙΑ: δεν ήρθε εικόνα από το θυροτηλέφωνο, δεν στέλνω εντολή ανοίγματος.")
                     return False
+                if unlock:
+                    # Κράτα τη γραμμή ζεστή: το επόμενο ξεκλείδωμα άλλης πόρτας θα είναι εναλλαγή.
+                    self._warm_until = time.monotonic() + KEEP_WARM
                 self.release()
                 if not unlock:
                     say(f"ΕΛΕΓΧΟΣ ΟΚ [{station.name}]: το θυροτηλέφωνο απαντά και στέλνει εικόνα. Δεν στάλθηκε εντολή ανοίγματος.")
