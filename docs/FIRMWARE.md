@@ -9,12 +9,14 @@ covers the TCP control protocol the bridge speaks.
 > STM32 image, is out of scope and risky — see the warnings below.
 
 > ⚠️ **This firmware image is a SIBLING model, not the installed unit.**
-> A read-only inspection of the actual panel on the LAN (see
-> [PROBE-RESULTS.md](PROBE-RESULTS.md)) showed the installed device is a
-> **DX470 on an Anyka AK3918** SoC (Anyka SDK V1.04.05, kernel 4.4.192,
-> WiFi `rtl8189ftv`, app at `/mnt/nand1-1/App/DX470`). The image analysed here is
-> **DX471 on Nuvoton N32926** — a different model/SoC in the same 2easy family.
-> So the top-level README's *Anyka AK3918* is **correct for the installed unit**.
+> A read-only inspection of the actual device on the LAN (see
+> [PROBE-RESULTS.md](PROBE-RESULTS.md)) showed it is the **DX471S indoor monitor**
+> (`DX-IM`, 7" "TD7") running app **`DX470-a1.2` on an Anyka AK376x** SoC (Anyka
+> SDK V1.04.05, `arm-anykav500` toolchain, kernel 4.4.192, WiFi `rtl8189ftv`, app
+> at `/mnt/nand1-1/App/DX470`). The image analysed here is **DX471 on Nuvoton
+> N32926** — a different hardware revision/SoC of the same DX471S product.
+> So the top-level README's *Anyka* family is **correct for the installed unit**
+> (observed part is AK376x).
 > Everything below describes the **DX471/Nuvoton image**; SoC-specific details
 > (the relay `ioctl`, the STM32 UART frame, N32926 devices) are **not confirmed on
 > the DX470/Anyka unit** and may differ. What is shared across the family — and
