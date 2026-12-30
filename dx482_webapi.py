@@ -8,6 +8,7 @@ Endpoints (μόνο στο τοπικό δίκτυο):
   GET  /snapshot/DS1.jpg  -> μία φρέσκια φωτογραφία (ανοίγει την κάμερα για λίγο)
   GET  /live/DS1          -> multipart MJPEG, ζωντανή εικόνα όσο μένει ανοιχτός ο browser
   POST /unlock/DS1        -> άνοιγμα ρελέ (ίδιο μονοπάτι με το HomeKit)
+  POST /unlock/both       -> συνειδητά ανοίγει ΚΑΙ ΤΙΣ ΔΥΟ: Δρόμος, μετά ~4δευτ Είσοδος
   (DS2 αντίστοιχα)  ·  OPTIONS σε όλα -> CORS preflight
 """
 from __future__ import annotations
@@ -24,6 +25,7 @@ MJPEG_CMD = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "h264",
 LIVE_MAX = 180.0      # δευτερόλεπτα ζωντανής εικόνας ανά άνοιγμα (μετά κλείνει μόνο του)
 LIVE_FPS = 2.5        # καρέ/δευτ. για το MJPEG (ελαφρύ για το Pi)
 RENEW_MAX = 8         # το πάνελ κόβει την κλήση στα ~35": τόσες φορές ξανακαλούμε
+BOTH_GAP = 4.0        # «άνοιγμα & των δύο»: παύση μετά τον Δρόμο πριν ανοίξουμε την Είσοδο
 CORS = {"Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
         "Access-Control-Allow-Headers": "*"}
@@ -120,6 +122,8 @@ class WebAPI:
             return await self._head(writer, 204, "No Content", {**CORS, "Content-Length": "0"})
         if path == "/status":
             return await self._status(writer)
+        if path == "/unlock/both" and method == "POST":
+            return await self._unlock_both(writer)
         parts = path.strip("/").split("/")
         if len(parts) == 2 and parts[0] in ("snapshot", "live", "unlock"):
             name = parts[1].split(".")[0].upper()      # DS1.jpg -> DS1
@@ -168,6 +172,22 @@ class WebAPI:
             self.say(f"[API] σφάλμα ανοίγματος: {type(e).__name__}: {e}")
             ok = False
         await self._json(writer, {"ok": bool(ok), "camera": st.name.split()[0]})
+
+    async def _unlock_both(self, writer):
+        """Συνειδητό άνοιγμα και των δύο πορτών: πρώτα Δρόμος (DS1), μετά BOTH_GAP δευτ
+        η Είσοδος (DS2) ως ομαλή εναλλαγή πάνω στη ζεστή γραμμή (όχι κρύα κλήση)."""
+        self.say("[API] αίτημα ανοίγματος ΚΑΙ ΤΩΝ ΔΥΟ πορτών")
+        first, second = self.by_name.get("DS1"), self.by_name.get("DS2")
+        res = {}
+        try:
+            if first:
+                res["DS1"] = bool(await self.opener.open_door(first, unlock=True))
+            await asyncio.sleep(BOTH_GAP)
+            if second:
+                res["DS2"] = bool(await self.opener.open_door(second, unlock=True))
+        except Exception as e:  # noqa: BLE001
+            self.say(f"[API] σφάλμα ανοίγματος και των δύο: {type(e).__name__}: {e}")
+        await self._json(writer, {"ok": bool(res.get("DS1") and res.get("DS2")), "results": res})
 
     async def _jpeg(self):
         """Τελευταίο καρέ του τρέχοντος GOP -> JPEG (μέσω ffmpeg). b'' αν δεν γίνεται."""
