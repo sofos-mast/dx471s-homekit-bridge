@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from dx482 import vdp  # noqa: E402
 from dx482.session import DX482Session  # noqa: E402
+from dx482_webapi import WebAPI  # noqa: E402
 
 def say(msg):
     print(time.strftime("%H:%M:%S"), msg, flush=True)
@@ -437,6 +438,9 @@ def run(drivers, opener, loop, args):
             await opener.start()
             for d in drivers:
                 await d.async_start()
+            if getattr(opener, "webapi", None):
+                await opener.webapi.start()
+                say(f"HTTP API (ζωντανή εικόνα + άνοιγμα) στο http://{args.local_ip}:8870")
         except Exception as e:  # noqa: BLE001
             logging.exception("startup failed")
             say(f"ΑΠΟΤΥΧΙΑ εκκίνησης: {type(e).__name__}: {e}")
@@ -446,7 +450,11 @@ def run(drivers, opener, loop, args):
         if dog:
             dog.cancel()
         say("Κλείνω τη γέφυρα...")
-        for stop in (*[d.async_stop for d in drivers], opener.session.stop):
+        stops = [d.async_stop for d in drivers]
+        if getattr(opener, "webapi", None):
+            stops.append(opener.webapi.stop)
+        stops.append(opener.session.stop)
+        for stop in stops:
             try:
                 await asyncio.wait_for(stop(), 13 if stop == opener.session.stop else 2)
             except Exception:  # noqa: BLE001
@@ -494,6 +502,7 @@ def build_all(args, loop, opener):
     opener.on_switch, opener.on_switched = on_switch, tap.reset
     # Μέχρι να μάθουμε πώς ξεχωρίζει το θυροτηλέφωνο ποιο κουδούνι πατήθηκε, ειδοποιούν και τα δύο.
     opener.on_ring = lambda: [b.ring() for b in bells]
+    opener.webapi = WebAPI(opener, tap, STATIONS, args.local_ip, say=say)
     for d, name, file in drivers:
         if d.state.paired:
             say(f"{name}: συνδεδεμένο με το Σπίτι.")
