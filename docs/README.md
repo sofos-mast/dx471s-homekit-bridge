@@ -10,6 +10,9 @@ the panel's own firmware. No firmware binaries are included in this repository.
 | [HARDWARE.md](HARDWARE.md) | This installation's layout: two entrance panels → two HomeKit stations (DS2 `0x35` / DS1 `0x34`), one door each on relay 1, and why the `--relay 1` default is correct. |
 | [ONVIF.md](ONVIF.md) | The panel's gSOAP/ONVIF surface: server + client roles, discovery, auth, and the operations relevant to the bridge (`GetSnapshotUri`, `GetStreamUri`, `SetRelayOutputState`, `UnlockDoor`, `SystemReboot`) — with the caveats and a device probe plan. |
 
+Tooling: [`tools/onvif_probe.py`](../tools/onvif_probe.py) — a read-only ONVIF
+probe for the panel (see [ONVIF.md](ONVIF.md) for how to run it).
+
 See the top-level [README](../README.md) for setup and running the bridge.
 
 > All of the above is static analysis of hardware the owner possesses, for

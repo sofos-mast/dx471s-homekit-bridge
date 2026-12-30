@@ -78,12 +78,21 @@ unlock. All are vendor-neutral.
 
 ## Suggested probe (when a device is available)
 
-With the panel IP and an ONVIF user, a quick check (e.g. with `onvif-cli`,
-ONVIF Device Manager, or raw gSOAP/curl):
+Use the ready-made script [`tools/onvif_probe.py`](../tools/onvif_probe.py)
+(read-only by default):
 
-1. WS-Discovery `Probe`, or `GetSystemDateAndTime` (usually no auth) → is ONVIF up?
-2. `GetCapabilities` / `GetServices` → which services are real.
-3. `GetProfiles` → `GetSnapshotUri` / `GetStreamUri` → fetch the JPEG and open the RTSP.
-4. `GetRelayOutputs` → `SetRelayOutputState` on a safe relay → does it click?
+```bash
+python3 -m venv onvif-test && ./onvif-test/bin/pip install onvif-zeep
+./onvif-test/bin/python tools/onvif_probe.py <panel-ip> -u admin -p <password> --media
+```
+
+It checks, in order:
+
+1. `GetSystemDateAndTime` (usually no auth) → is ONVIF up?
+2. `GetServices` → which services are real.
+3. `GetProfiles` → `GetSnapshotUri` / `GetStreamUri`; with `--media` it also
+   downloads the JPEG and probes the RTSP with ffprobe.
+4. `GetRelayOutputs` → lists relays. Triggering one (`--unlock --relay-token …`)
+   **opens a door** and is gated behind a typed confirmation.
 
 Only after that would it be worth wiring any ONVIF path into the bridge.
