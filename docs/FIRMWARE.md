@@ -8,6 +8,20 @@ covers the TCP control protocol the bridge speaks.
 > what the vendor image contains, for interoperability work. Flashing it, or the
 > STM32 image, is out of scope and risky — see the warnings below.
 
+> ⚠️ **This firmware image is a SIBLING model, not the installed unit.**
+> A read-only inspection of the actual panel on the LAN (see
+> [PROBE-RESULTS.md](PROBE-RESULTS.md)) showed the installed device is a
+> **DX470 on an Anyka AK3918** SoC (Anyka SDK V1.04.05, kernel 4.4.192,
+> WiFi `rtl8189ftv`, app at `/mnt/nand1-1/App/DX470`). The image analysed here is
+> **DX471 on Nuvoton N32926** — a different model/SoC in the same 2easy family.
+> So the top-level README's *Anyka AK3918* is **correct for the installed unit**.
+> Everything below describes the **DX471/Nuvoton image**; SoC-specific details
+> (the relay `ioctl`, the STM32 UART frame, N32926 devices) are **not confirmed on
+> the DX470/Anyka unit** and may differ. What is shared across the family — and
+> confirmed working on the live DX470 by the bridge itself — is the **LAN control
+> protocol** in [PROTOCOL.md](PROTOCOL.md). **Do not flash this image onto the
+> DX470 — different SoC, it would brick the panel.**
+
 ## Package layout
 
 ```
@@ -52,9 +66,10 @@ reach:
    "N32926UxDN FAVC Codec IPCore".
    - Toolchain: GCC 4.2.1, statically linked, **built with debug symbols** —
      which is why the protocol could be mapped precisely.
-   - **SoC note:** the top-level README says *Anyka AK3918*; for this DX471
-     firmware that is wrong — it is Nuvoton **N32926**. (The AK3918 / "anyka"
-     id likely belongs to a different variant such as the DX482.)
+   - **SoC note:** this *image* is Nuvoton **N32926**. That does **not** contradict
+     the README's *Anyka AK3918* — the README describes the **installed DX470**,
+     which really is Anyka (confirmed live). Two different models; see the box at
+     the top of this file.
 
 2. **Co-processor — STM32** runs its own firmware `DT-IPG.bin` and handles the
    physical I/O: relays (locks), the call/ring button, power, likely the RS-485
@@ -63,6 +78,10 @@ reach:
    `api_uart_recv_callback`, `UartRecvGetSnRsp`).
 
 ### Door relay vs. STM32 — how unlock actually works
+
+_(This describes the **DX471/Nuvoton image**. The installed DX470/Anyka unit was
+not disassembled; its relay wiring may differ. The behaviour the bridge relies on
+— network `ctrl_unlock` fires the door — holds on both.)_
 
 Confirmed by disassembly (not the earlier assumption): the **local door relay is
 driven directly by the main CPU**, not by the STM32.

@@ -10,6 +10,12 @@ implements.
 > items marked **(candidate)** are inferred from symbol names and still need a
 > real device to confirm the exact wire bytes.
 
+> Model note: this image is **DX471/Nuvoton**, while the installed panel is a
+> sibling **DX470/Anyka** (see [FIRMWARE.md](FIRMWARE.md)). This LAN protocol is
+> shared across the 2easy family: `dx482/vdp.py` implements it and the bridge
+> works against the live DX470, which is the practical confirmation that the
+> protocol below applies to both.
+
 ## Platform
 
 - SoC: **Nuvoton W55FA92** (device nodes `/dev/w55fa92_264enc` / `_264dec`,

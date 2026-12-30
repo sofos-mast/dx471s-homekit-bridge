@@ -9,21 +9,28 @@ is enabled, implemented end to end, or reachable without credentials.
 > The bridge does not use ONVIF today. This is a map for possible future work,
 > not a working integration.
 
-## Live-unit finding (read-only probe on a real DX471S, panel `192.168.1.138`)
+## Live-unit finding — ONVIF is absent on the installed panel
 
-On an actual panel on the LAN, a read-only scan found:
+> The rest of this file analyses the **DX471/Nuvoton** firmware image. The
+> **installed panel is a different model — DX470 on Anyka** (see
+> [PROBE-RESULTS.md](PROBE-RESULTS.md) and [FIRMWARE.md](FIRMWARE.md)). The ONVIF
+> surface mapped below belongs to the DX471 image, **not** to the hardware on the
+> wall.
 
-- Open: **telnet (23)** and **FTP (21)** only.
-- **Closed: 80 (ONVIF/HTTP), 554 (RTSP), 5060/5069 (SIP), 8080**.
-- `GetSystemDateAndTime` → connection refused (nothing listening on 80).
-- RTSP `OPTIONS` on 554 → no response.
+A read-only probe of the actual panel (`192.168.1.138`) over its open FTP read the
+boot chain and the app directory directly:
 
-So although the firmware is linked with gSOAP/ONVIF, RTSP and SIP, **none of those
-servers are running on this unit** — only telnet/FTP are up. Any ONVIF/RTSP path
-would first have to be *enabled on the device*, and (see below) the ONVIF code
-here is mostly the **client** side, so there may be no server to enable at all.
-The bridge's existing proprietary path (SIP register + media proxy + `ctrl_unlock`)
-remains the working route.
+- Open ports: **telnet (23)** and **FTP (21)** only; 80 / 554 / 5060 / 5069 closed.
+- Boot chain `rcS → rc.local → /usr/sbin/main.sh` starts only: `ftpd`, `telnetd`,
+  the `DX470` app, and `videodoor -C`.
+- `/mnt/nand1-1/App/` contains **no onvif / rtsp / httpd / boa / lighttpd / sip
+  server binary** at all.
+
+So on the installed DX470 there is **no ONVIF/RTSP server to enable** — it is not
+merely switched off, the server component is not present. And even in the DX471
+image, the ONVIF code is mostly the **client** side (see below). Conclusion for
+both models: the bridge's existing proprietary path (SIP register + media proxy +
+`ctrl_unlock`) is the correct and only working route; ONVIF is a dead end here.
 
 ## Two ONVIF roles in one binary
 
