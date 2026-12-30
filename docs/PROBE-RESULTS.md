@@ -36,23 +36,26 @@ Read-only; no media stream was opened; no unlock or reboot was issued:
 
 ## What this means
 
-- The standards path mapped in [ONVIF.md](ONVIF.md) and the RTSP URL noted in
-  [FIRMWARE.md](FIRMWARE.md) are **present in the firmware but not served** by this
-  unit as configured. Connecting to them today simply fails.
+- The ONVIF/RTSP code in the firmware is **primarily the client side**: the panel
+  uses it to *pull* video from external Hikvision-style IP cameras (the
+  `/Streaming/Channels/101` URL and most `onvif_*` symbols are that
+  client/discovery path). A server is compiled in (`soap_bind`) but is **off** on
+  this unit — so there is likely **no ONVIF/RTSP endpoint to pull video *from* the
+  panel itself**. See [ONVIF.md](ONVIF.md) and [FIRMWARE.md](FIRMWARE.md).
 - Only **telnet (23)** and **FTP (21)** are reachable — i.e. the panel's own Linux
   (Nuvoton **W55FA92**, confirming [FIRMWARE.md](FIRMWARE.md); the old `AK3918`
-  note was wrong) is reachable for inspection and configuration.
-- So enabling ONVIF/RTSP looks like a **runtime-configuration change on the
-  device** (over the open telnet/FTP), **not** a reflash. It still touches the only
-  working door unit, so treat it as a careful, reversible experiment.
+  note was wrong) is reachable for inspection.
+- Practical takeaway: for live video and unlock, the **existing proprietary bridge
+  path (SIP + proxy + `ctrl_unlock`) stays the correct approach** here. The local
+  door relay is opened directly by the main CPU (`ioctl`), not via the STM32.
 
 ## Next step
 
-1. Log in over telnet/FTP and find what gates the `onvif` / `rtsp` / `sip` daemons
-   (a start-up script, a config flag, or a service that must be launched).
-2. If it can be started, re-run [`tools/onvif_probe.py`](../tools/onvif_probe.py)
-   with valid credentials and confirm `GetStreamUri` actually streams.
-3. Only then wire an ONVIF/RTSP path into the bridge.
+A read-only telnet check (`ps`, `netstat -ltnp`, `/etc/inittab`, a `/mnt/nand`
+listing, `grep -ri onvif /etc /mnt`) can confirm definitively whether any
+onvif/rtsp/sip daemon exists or is merely not started. If it is absent or disabled
+by design (as the client-side analysis suggests), keep using the proprietary
+bridge path rather than trying to enable a server.
 
 > Read-only probe of hardware the owner possesses, run with the owner present.
 > No credentials, device IP, or firmware binaries are included in this repository.
