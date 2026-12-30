@@ -1,0 +1,126 @@
+# DX471 firmware package — reference
+
+Notes on the official `847199` / `DX471V180` update image, from static analysis
+only (no device was involved). Companion to [`PROTOCOL.md`](PROTOCOL.md), which
+covers the TCP control protocol the bridge speaks.
+
+> **No firmware binaries are committed to this repo.** This file only describes
+> what the vendor image contains, for interoperability work. Flashing it, or the
+> STM32 image, is out of scope and risky — see the warnings below.
+
+## Package layout
+
+```
+847199.zip
+└─ DX471V180/
+   ├─ upgrade.ini                 ← update manifest (device type, versions, parser)
+   └─ firmware/
+      ├─ DX471                     ← main application (ARM/Linux ELF)
+      ├─ assis_process             ← helper daemon (ELF, dynamically linked)
+      ├─ ftpclient                 ← helper (ELF, stripped)
+      ├─ videodoor.bin             ← romfs image (app resources: sounds, share/)
+      ├─ lib_romfs.bin             ← romfs image (libraries / UI assets, ~13 MB)
+      ├─ io_data_table.csv         ← settings table (addr → value), current
+      ├─ io_data_default_table.csv ← settings table, factory defaults (identical here)
+      ├─ sipcfg.cfg / sipcfg_default.cfg  ← SIP accounts + server fields
+      ├─ config.vdr                ← linphone RTP/codec config
+      ├─ language.ini / Menu_language_French_Gates.csv  ← UI language
+      └─ SwUpgrade.ini             ← app code tag (847106)
+```
+
+## Identity / versions
+
+| Where | Value |
+|---|---|
+| `upgrade.ini` → device type | `DX471` |
+| `upgrade.ini` → firmware ver | `V1.2.0` |
+| folder name | `DX471V180` (i.e. V1.8.0) |
+| `SwUpgrade.ini` app code | `847106` (binary also carries `847100`/`847199`) |
+| `io_data_table` `0x1003` | `DX471` (model) |
+| `io_data_table` `0x1005` | `a1.1` (hw/variant tag) |
+
+## Two processors
+
+The product is **two chips**, which matters for what the bridge can and cannot
+reach:
+
+1. **Main SoC — Nuvoton W55FA92** runs Linux and the `DX471` application:
+   video (H.264 via `/dev/w55fa92_264enc` / `_264dec`), audio (ALSA
+   `W55FA92_SPU`), SIP/network, the on-screen UI, telnet/FTP. **This is what the
+   bridge talks to over the network.**
+   - Toolchain: GCC 4.2.1, statically linked, **built with debug symbols** —
+     which is why the protocol could be mapped precisely.
+
+2. **Co-processor — STM32** runs its own firmware `DT-IPG.bin` and handles the
+   physical I/O: relays (locks), the call/ring button, power, likely the RS-485
+   bus to indoor monitors. The two chips talk over a **UART** (`/dev/ttyS0`,
+   code in `vdp_uart.c`: `start_serial_task`, `api_uart_send_pack`,
+   `api_uart_recv_callback`, `UartRecvGetSnRsp`).
+
+Unlock path end to end:
+
+```
+iPhone → bridge → (network) → W55FA92 → (UART /dev/ttyS0) → STM32 → relay
+```
+
+## Config files of interest
+
+### `sipcfg.cfg` — vendor cloud defaults (placeholders, no real creds)
+
+```
+[server]    = vdpconnect.com:5068          [serverIp] = 47.91.88.33:5068
+[account]   = testid    [password] = 12345  [monCode] = 1000  [callCode] = 2000
+[VTK_AUTO_REG_SERVER_IP0..2] = 47.74.84.120 / 2easyip.cn / vdpconnect.com
+```
+
+These six server fields are exactly what `examples/point-device.sh` rewrites to
+the bridge host. `monCode`/`callCode` are the monitor/call account codes.
+
+### `config.vdr` — linphone media
+
+H.264 video (`profile-level-id=42001F`, packetization-mode=1), audio G.722/G.711,
+RTP ports audio 7078 / video 9078, SIP port 5069 — consistent with the bridge's
+`sdp_offer()`.
+
+## Capabilities inventory (from `DX471` symbols/strings)
+
+What the firmware can do. Items the bridge already uses are marked; the rest are
+candidates for future work (see `PROTOCOL.md` for which have a known wire path).
+
+**Proprietary control link** — used by the bridge: unlock, DTMF/monitor, talk,
+light. Present but unused: multi-relay + timed relay (`API_Relay_Timer`,
+`RelayOutputs=%d`), direct JPEG snapshot (`apply_snapshot_one_jpeg`,
+`API_JpegCaptureStart`, `StopJpgPush`), speaker/mic volume
+(`API_spk_volume_set/get`, `API_mic_volume_set/get`), local recording
+(`API_RecordStart/End`), extra IP cameras (`IPC_MonRes_table.csv`,
+`Add_IPC_MonRes_Record`), auto-unlock / auto-reboot.
+
+**ONVIF server** — the panel also answers ONVIF, which the bridge ignores
+entirely. Notable: a full **Access Control** service (`ns4:` = door control):
+
+- Door control: `AccessDoor`, `LockDoor`, `DoubleLockDoor`, `BlockDoor`,
+  `LockDownDoor` / `LockDownReleaseDoor`, `GetDoorState`, `GetDoorInfoList`.
+- State / safety: `DoorPhysicalState`, `DoorAlarmState`, `DoorTamperState`,
+  `DoorFaultState`.
+- Device / media: `tds:SystemReboot`, `tds:SetRelayOutputState`,
+  `tds:GetRelayOutputs`, `trt:GetSnapshotUri`, serial pass-through
+  (`tmd:SendReceiveSerialCommand`), recording search (`trc:` / `tse:`).
+
+ONVIF could be a cleaner, standards-based path for snapshot / relay / reboot
+than the proprietary link — worth probing on a real device before relying on it.
+
+## Firmware update mechanism (informational — not used by the bridge)
+
+`upgrade.ini` drives the on-device updater:
+
+- `[FIREWARE PARSER]` maps each file to its flash location (`DX471` etc. →
+  `\mnt\nand1-1\…`, config/tables → `\mnt\nand1-2\…`).
+- `[FIREWARE RESET] ENABLE=1` resets settings on update.
+- `[STM32] fw=DT-IPG.bin update=disable` — the panel *can* reflash the STM32
+  during an update, but here it is **disabled** and `DT-IPG.bin` is **not
+  included** (firmware logs `have no stm32fw`). Handled by `Load_Stm32UpdateItems`.
+
+> ⚠️ The bridge never needs to flash anything. Reflashing the main app or
+> especially the STM32 co-processor risks bricking the door-opening hardware and
+> is not recoverable without JTAG/SWD. The vendor ships the STM32 update
+> disabled for the same reason.
