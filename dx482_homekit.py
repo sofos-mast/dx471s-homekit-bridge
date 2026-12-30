@@ -27,6 +27,7 @@ CALL_DEADLINE = 25   # μετά από τόσα δευτερόλεπτα δεν 
 MAX_CALLS = 3        # όχι περισσότερες κλήσεις ανά πάτημα, για να μη ζορίζεται το θυροτηλέφωνο
 SETTLE = 5           # η κλήση μένει ανοιχτή τόσο μετά την εικόνα: το απότομο κλείσιμο κολλάει το θυροτηλέφωνο
 KEEP_WARM = 20       # μετά από ξεκλείδωμα κρατάμε την κλήση ζεστή τόσο, ώστε το αμέσως επόμενο (άλλη πόρτα) να είναι ομαλή εναλλαγή αντί για κρύα κλήση (που τρώει 603 cooldown)
+BOTH_GAP = 4.0       # κλειδαριά «Και τα δύο»: κενό ανάμεσα σε Δρόμο (DS1) και Είσοδο (DS2)
 REDIAL_PAUSE = 1.0   # παύση ανάμεσα σε κλείσιμο και ξανακάλεσμα· πιο κάτω ρισκάρει 603 στο ξανακάλεσμα
 REFUSED_PAUSE = 20  # μετά από απόρριψη (603) δεν το βομβαρδίζουμε με κλήσεις
 RETRY_PAUSE = 4      # αναμονή πριν από νέα κλήση όταν το θυροτηλέφωνο είναι απασχολημένο
@@ -369,6 +370,44 @@ def build_accessory(driver, opener, loop, hold, station):
 
     return Door(driver, station.lock_name)
 
+def build_both_accessory(driver, opener, loop, hold, first, second, gap):
+    """Κλειδαριά HomeKit «Και τα δύο»: ανοίγει πρώτα first (Δρόμος), μετά gap δευτ το second
+    (Είσοδος). Εγγυημένη σειρά — το δεύτερο δεν ξεκινά αν δεν τελειώσει το πρώτο."""
+    from pyhap.accessory import Accessory
+    from pyhap.const import CATEGORY_DOOR_LOCK
+
+    class BothDoors(Accessory):
+        category = CATEGORY_DOOR_LOCK
+
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            self.active = False
+            serv = self.add_preload_service("LockMechanism")
+            self.cur = serv.configure_char("LockCurrentState", value=1)
+            self.tgt = serv.configure_char("LockTargetState", value=1, setter_callback=self.on_target)
+
+        def on_target(self, value):
+            if value == 0 and self.active:
+                say("Το άνοιγμα και των δύο είναι ήδη σε εξέλιξη.")
+            elif value == 0:
+                self.active = True
+                say(f"Το Σπίτι ζήτησε άνοιγμα ΚΑΙ ΤΩΝ ΔΥΟ [{first.name} → {second.name}].")
+                asyncio.run_coroutine_threadsafe(self.do_open(), loop)
+
+        async def do_open(self):
+            try:
+                self.cur.set_value(0)
+                await opener.open_door(first, unlock=True)
+                await asyncio.sleep(gap)
+                await opener.open_door(second, unlock=True)
+                await asyncio.sleep(hold)
+            finally:
+                self.cur.set_value(1)
+                self.tgt.set_value(1)
+                self.active = False
+
+    return BothDoors(driver, "Both Doors")
+
 ALNUM = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 # Το QR φτιάχνεται με το CoreImage του macOS, χωρίς επιπλέον βιβλιοθήκες.
@@ -510,6 +549,16 @@ def build_all(args, loop, opener):
         bells.append(bell)
         drivers.append((d, st.bell_name, st.bell_file))
 
+    # Κλειδαριά «Και τα δύο» (HomeKit): εγγυημένη σειρά Δρόμος(DS1) -> Είσοδος(DS2) με κενό.
+    if not args.no_both:
+        street = next((s for s in STATIONS if s.name.split()[0].upper() == "DS1"), None)
+        entrance = next((s for s in STATIONS if s.name.split()[0].upper() == "DS2"), None)
+        if street and entrance:
+            d = make_driver(args, loop, "dx482_both", args.hap_port + 4)
+            d.add_accessory(accessory=build_both_accessory(
+                d, opener, loop, args.hold, street, entrance, BOTH_GAP))
+            drivers.append((d, "Both Doors", "dx482_both"))
+
     def on_switch(station):
         for b in bells:
             if b.station is not station:
@@ -543,6 +592,7 @@ def main():
     p.add_argument("--pin", default="031-45-154")
     p.add_argument("--hap-port", type=int, default=51826)
     p.add_argument("--no-doorbell", action="store_true", help="μόνο η κλειδαριά, χωρίς βιντεο-κουδούνι")
+    p.add_argument("--no-both", action="store_true", help="χωρίς την κλειδαριά «Και τα δύο» στο HomeKit")
     p.add_argument("--service", action="store_true",
                    help="λειτουργία υπηρεσίας: χωρίς παράθυρο QR, το Mac μένει ξύπνιο όσο φορτίζει")
     args = p.parse_args()
